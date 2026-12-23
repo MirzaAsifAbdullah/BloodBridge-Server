@@ -2,7 +2,7 @@ import express from 'express'
 import { MongoClient } from 'mongodb';
 
 import dotenv from 'dotenv';
-import requestRoutes from './routes/request.routes.js';
+import apiRoutes from './routes/index.js';
 
 dotenv.config();
 const app = express()
@@ -33,7 +33,7 @@ app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', frontendUrl);
   res.setHeader('Access-Control-Allow-Credentials', 'true');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, OPTIONS');
 
   if (req.method === 'OPTIONS') {
     return res.sendStatus(204);
@@ -41,8 +41,8 @@ app.use((req, res, next) => {
   next();
 });
 
-// API routes
-app.use('/api/requests', requestRoutes);
+// API routes (all defined in routes/index.js)
+app.use('/api', apiRoutes);
 
 
 
