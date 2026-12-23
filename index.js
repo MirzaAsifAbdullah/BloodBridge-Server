@@ -33,7 +33,7 @@ app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', frontendUrl);
   res.setHeader('Access-Control-Allow-Credentials', 'true');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
 
   if (req.method === 'OPTIONS') {
     return res.sendStatus(204);

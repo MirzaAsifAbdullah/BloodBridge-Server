@@ -85,33 +85,54 @@ const getCurrentUser = async (req) => {
   return { user, session };
 };
 
+// Shared session check used by requireAuth and requireAdmin.
+const verifyRequestUser = async (req, res, { adminOnly = false } = {}) => {
+  if (!process.env.BETTER_AUTH_SECRET) {
+    console.error("BETTER_AUTH_SECRET is missing in backend .env");
+    res.status(500).json({ message: "Server auth configuration error" });
+    return false;
+  }
+
+  const current = await getCurrentUser(req);
+
+  if (!current) {
+    res.status(401).json({ message: "Please sign in to continue" });
+    return false;
+  }
+
+  const { user, session } = current;
+
+  if (user.blocked === true) {
+    res.status(403).json({ message: "Your account is blocked" });
+    return false;
+  }
+
+  if (adminOnly && user.role !== "admin") {
+    res.status(403).json({ message: "Admin access required" });
+    return false;
+  }
+
+  req.user = user;
+  req.session = session;
+  return true;
+};
+
+// Signed-in, non-blocked users can access their own data.
+export const requireAuth = async (req, res, next) => {
+  try {
+    const verified = await verifyRequestUser(req, res);
+    if (verified) next();
+  } catch (error) {
+    console.error("Auth middleware error:", error);
+    return res.status(500).json({ message: "Failed to verify session" });
+  }
+};
+
 // Only signed-in, non-blocked admins can use admin routes.
 export const requireAdmin = async (req, res, next) => {
   try {
-    if (!process.env.BETTER_AUTH_SECRET) {
-      console.error("BETTER_AUTH_SECRET is missing in backend .env");
-      return res.status(500).json({ message: "Server auth configuration error" });
-    }
-
-    const current = await getCurrentUser(req);
-
-    if (!current) {
-      return res.status(401).json({ message: "Please sign in to continue" });
-    }
-
-    const { user, session } = current;
-
-    if (user.blocked === true) {
-      return res.status(403).json({ message: "Your account is blocked" });
-    }
-
-    if (user.role !== "admin") {
-      return res.status(403).json({ message: "Admin access required" });
-    }
-
-    req.user = user;
-    req.session = session;
-    next();
+    const verified = await verifyRequestUser(req, res, { adminOnly: true });
+    if (verified) next();
   } catch (error) {
     console.error("Admin auth middleware error:", error);
     return res.status(500).json({ message: "Failed to verify admin session" });
