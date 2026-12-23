@@ -2,6 +2,8 @@ import { Router } from "express";
 import {
   getRequests,
   getMyRequests,
+  getAllRequests,
+  manageRequestStatus,
   updateRequestStatus,
   updateRequest,
   deleteRequest,
@@ -20,8 +22,12 @@ const router = Router();
 
 // Donation request routes (all under /api)
 router.get("/requests", getRequests);
-// Must be defined before "/requests/:id" so "my" is not treated as an id
+// Must be defined before "/requests/:id" so "my"/"all" are not treated as ids
 router.get("/requests/my", requireAuth, getMyRequests);
+// TODO: add volunteer/admin role middleware to this staff route later
+router.get("/requests/all", requireAuth, getAllRequests);
+// Staff status update (admin/volunteer). TODO: add role middleware later
+router.patch("/requests/:id/status/manage", requireAuth, manageRequestStatus);
 // Donor request actions (both are protected by the auth middleware)
 router.patch("/requests/:id/status", requireAuth, updateRequestStatus);
 router.patch("/requests/:id", requireAuth, updateRequest);

@@ -74,7 +74,7 @@ export const getRequests = async (req, res) => {
   }
 };
 
-// GET /api/requests/my?status=pending|in-progress|done|canceled&page=1&limit=10
+// GET /api/requests/my?status=all|pending|in-progress|done|canceled&page=1&limit=10
 // Signed-in users only: returns requests created by the current user.
 export const getMyRequests = async (req, res) => {
   try {
@@ -84,9 +84,10 @@ export const getMyRequests = async (req, res) => {
         ? req.query.status.trim().toLowerCase()
         : "pending";
 
-    if (!REQUEST_STATUSES.includes(statusParam)) {
+    if (statusParam !== "all" && !REQUEST_STATUSES.includes(statusParam)) {
       return res.status(400).json({
-        message: "Status must be pending, in-progress, done, or canceled",
+        message:
+          "Status must be all, pending, in-progress, done, or canceled",
       });
     }
 
@@ -116,7 +117,7 @@ export const getMyRequests = async (req, res) => {
     }
 
     const filter = {
-      status: statusParam,
+      ...(statusParam === "all" ? {} : { status: statusParam }),
       $or: ownerFilters,
     };
 
@@ -148,6 +149,111 @@ export const getMyRequests = async (req, res) => {
     return res
       .status(500)
       .json({ message: "Failed to fetch your donation requests" });
+  }
+};
+
+// GET /api/requests/all?status=all|pending|in-progress|done|canceled&page=1&limit=10
+// Signed-in staff (admin/volunteer) listing of every donation request.
+// TODO: add role middleware so only admin/volunteer users can access this route.
+export const getAllRequests = async (req, res) => {
+  try {
+    const statusParam =
+      typeof req.query.status === "string"
+        ? req.query.status.trim().toLowerCase()
+        : "all";
+
+    if (statusParam !== "all" && !REQUEST_STATUSES.includes(statusParam)) {
+      return res.status(400).json({
+        message:
+          "Status must be all, pending, in-progress, done, or canceled",
+      });
+    }
+
+    const parsedPage = Number.parseInt(String(req.query.page ?? "1"), 10);
+    const parsedLimit = Number.parseInt(
+      String(req.query.limit ?? String(DEFAULT_LIMIT)),
+      10
+    );
+
+    const page = Number.isNaN(parsedPage) || parsedPage < 1 ? 1 : parsedPage;
+    const limit =
+      Number.isNaN(parsedLimit) || parsedLimit < 1
+        ? DEFAULT_LIMIT
+        : Math.min(parsedLimit, MAX_LIMIT);
+
+    const filter = statusParam === "all" ? {} : { status: statusParam };
+    const requestsCollection = db.collection("donationRequests");
+
+    const [documents, total] = await Promise.all([
+      requestsCollection
+        .find(filter)
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .toArray(),
+      requestsCollection.countDocuments(filter),
+    ]);
+
+    const totalPages = total === 0 ? 0 : Math.ceil(total / limit);
+
+    return res.status(200).json({
+      requests: documents.map(serializeRequest),
+      total,
+      page,
+      limit,
+      totalPages,
+    });
+  } catch (error) {
+    console.error("Get all donation requests error:", error);
+    return res
+      .status(500)
+      .json({ message: "Failed to fetch donation requests" });
+  }
+};
+
+// PATCH /api/requests/:id/status/manage
+// Staff (admin/volunteer) status update for any donation request.
+// TODO: add role middleware so only admin/volunteer users can access this route.
+export const manageRequestStatus = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const rawStatus = req.body?.status;
+    const status =
+      typeof rawStatus === "string" ? rawStatus.trim().toLowerCase() : "";
+
+    if (!ObjectId.isValid(id)) {
+      return res.status(400).json({ message: "Invalid request id" });
+    }
+
+    if (!REQUEST_STATUSES.includes(status)) {
+      return res.status(400).json({
+        message: "Status must be pending, in-progress, done, or canceled",
+      });
+    }
+
+    const collection = db.collection("donationRequests");
+    const request = await collection.findOne({ _id: new ObjectId(id) });
+
+    if (!request) {
+      return res.status(404).json({ message: "Donation request not found" });
+    }
+
+    await collection.updateOne(
+      { _id: request._id },
+      { $set: { status, updatedAt: new Date() } }
+    );
+
+    const updatedRequest = await collection.findOne({ _id: request._id });
+
+    return res.status(200).json({
+      message: "Donation request status updated successfully",
+      request: serializeRequest(updatedRequest),
+    });
+  } catch (error) {
+    console.error("Manage donation request status error:", error);
+    return res
+      .status(500)
+      .json({ message: "Failed to update donation request status" });
   }
 };
 
