@@ -25,7 +25,6 @@ const serializeRequest = (request) => ({
   _id: request._id.toString(),
 });
 
-// Ownership is checked by user id or email so donors only change their own requests.
 const isRequestOwner = (request, user) => {
   if (!request || !user) return false;
 
@@ -56,7 +55,6 @@ const isStaffUser = (user) => {
   return role === "admin" || role === "volunteer";
 };
 
-// A request is assigned to a donor after they submit the "I Can Donate" form.
 const isAssignedDonor = (request, user) => {
   if (!request?.donorInfo || !user?._id) return false;
   return String(request.donorInfo.donorId || "") === String(user._id);
@@ -65,8 +63,6 @@ const isAssignedDonor = (request, user) => {
 const isPublicPendingRequest = (request) =>
   !!request && request.status === "pending";
 
-// Public pending requests are visible to everyone. Every other status is
-// private to the requester, assigned donor, admins, and volunteers.
 const canViewRequest = (request, user) => {
   if (isPublicPendingRequest(request)) return true;
   if (!user) return false;
@@ -78,9 +74,6 @@ const canViewRequest = (request, user) => {
   );
 };
 
-// GET /api/requests?page=1&limit=9
-// Public endpoint: returns paginated pending donation requests only.
-// Accepted requests (in-progress/done/canceled) are private and never listed here.
 export const getRequests = async (req, res) => {
   try {
     const parsedPage = Number.parseInt(String(req.query.page ?? "1"), 10);
@@ -113,7 +106,6 @@ export const getRequests = async (req, res) => {
       requestsCollection.countDocuments(filter),
     ]);
 
-    // Convert MongoDB _id to a plain string for the frontend
     const requests = pendingRequests.map((request) => ({
       ...request,
       _id: request._id.toString(),
@@ -136,9 +128,6 @@ export const getRequests = async (req, res) => {
   }
 };
 
-// GET /api/requests/my?status=all|pending|in-progress|done|canceled&page=1&limit=10
-// Signed-in users only: returns requests created by the current user plus
-// requests assigned to them after clicking "I Can Donate".
 export const getMyRequests = async (req, res) => {
   try {
     const user = req.user;
@@ -166,8 +155,6 @@ export const getMyRequests = async (req, res) => {
         ? DEFAULT_LIMIT
         : Math.min(parsedLimit, MAX_LIMIT);
 
-    // Match the logged-in user's ID or email so users only see their own
-    // requests, plus requests assigned to them after clicking "I Can Donate".
     const userId = String(user._id);
     const ownerFilters = [];
 
@@ -222,8 +209,6 @@ export const getMyRequests = async (req, res) => {
   }
 };
 
-// GET /api/requests/all?status=all|pending|in-progress|done|canceled&page=1&limit=10
-// Signed-in staff (admin/volunteer) listing of every donation request.
 export const getAllRequests = async (req, res) => {
   try {
     const statusParam =
@@ -280,9 +265,6 @@ export const getAllRequests = async (req, res) => {
   }
 };
 
-// PATCH /api/requests/:id/status/manage
-// Staff (admin/volunteer) status update for any donation request.
-// Only updates the status fields so existing donorInfo is preserved.
 export const manageRequestStatus = async (req, res) => {
   try {
     const { id } = req.params;
@@ -326,8 +308,6 @@ export const manageRequestStatus = async (req, res) => {
   }
 };
 
-// PATCH /api/requests/:id/status
-// Signed-in owners only: change their request status (used for done/cancel actions).
 export const updateRequestStatus = async (req, res) => {
   try {
     const { id } = req.params;
@@ -361,15 +341,12 @@ export const updateRequestStatus = async (req, res) => {
       });
     }
 
-    // Assigned donors can mark the donation as done or canceled, while owners
-    // keep all existing status actions.
     if (!isOwner && !["done", "canceled"].includes(status)) {
       return res.status(403).json({
         message: "Assigned donors can only mark requests as done or canceled",
       });
     }
 
-    // Only status fields are updated so donorInfo remains stored on the request.
     await collection.updateOne(
       { _id: request._id },
       { $set: { status, updatedAt: new Date() } }
@@ -389,8 +366,6 @@ export const updateRequestStatus = async (req, res) => {
   }
 };
 
-// PATCH /api/requests/:id
-// Signed-in owners only: edit the details of their own donation request.
 export const updateRequest = async (req, res) => {
   try {
     const { id } = req.params;
@@ -460,8 +435,6 @@ export const updateRequest = async (req, res) => {
   }
 };
 
-// DELETE /api/requests/:id
-// Signed-in owners only: delete their own donation request.
 export const deleteRequest = async (req, res) => {
   try {
     const { id } = req.params;
@@ -496,9 +469,6 @@ export const deleteRequest = async (req, res) => {
   }
 };
 
-// GET /api/requests/:id
-// Pending requests are public. In-progress/done/canceled requests are only
-// returned to the requester, assigned donor, admin, or volunteer.
 export const getRequestById = async (req, res) => {
   try {
     const { id } = req.params;
@@ -541,8 +511,6 @@ export const getRequestById = async (req, res) => {
         isAssignedDonor(request, user))
     );
 
-    // Keep donor contact details private for anyone who is not an authorized
-    // viewer, and hide requester email from logged-out public views.
     if (!hasFullAccess) {
       delete serializedRequest.requesterId;
       delete serializedRequest.donorInfo;
@@ -562,9 +530,6 @@ export const getRequestById = async (req, res) => {
   }
 };
 
-// PATCH /api/requests/:id/accept
-// Signed-in donors, admins, and volunteers can accept one pending request.
-// Atomic update guarantees only one donor can be assigned to a request.
 export const acceptRequest = async (req, res) => {
   try {
     const { id } = req.params;
@@ -614,7 +579,6 @@ export const acceptRequest = async (req, res) => {
       donorPhone,
     };
 
-    // Only update while the request is still pending and has no donor yet.
     const result = await collection.updateOne(
       {
         _id: requestId,
@@ -664,9 +628,6 @@ export const acceptRequest = async (req, res) => {
   }
 };
 
-// POST /api/requests
-// Saves a new donation request into the "donationRequests" collection.
-// Requester identity always comes from the JWT-verified database user.
 export const createRequest = async (req, res) => {
   try {
     const user = req.user;
@@ -689,7 +650,6 @@ export const createRequest = async (req, res) => {
       requestMessage: clean(body.requestMessage),
     };
 
-    // Required fields check (server-side)
     const missingField = REQUEST_REQUIRED_FIELDS.find(
       (field) => !requestData[field]
     );
@@ -703,7 +663,6 @@ export const createRequest = async (req, res) => {
       return res.status(400).json({ message: "Invalid blood group" });
     }
 
-    // Ignore requesterId/requesterName/requesterEmail from the request body.
     const requesterId = String(user._id);
     const requesterName = clean(user.name);
     const requesterEmail = clean(user.email);

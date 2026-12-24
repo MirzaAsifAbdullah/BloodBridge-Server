@@ -15,7 +15,6 @@ const DONOR_PROJECTION = {
   createdAt: 1,
 };
 
-// Convert a donor user document to the public shape the frontend expects.
 const serializeDonor = (donor) => ({
   _id: donor._id.toString(),
   name: donor.name || "",
@@ -28,8 +27,6 @@ const serializeDonor = (donor) => ({
   phone: donor.phone || donor.phoneNumber || donor.mobileNumber || "",
 });
 
-// GET /api/donors
-// Public endpoint: returns all active (non-blocked) donor accounts.
 export const getDonors = async (req, res) => {
   try {
     const documents = await db
@@ -50,8 +47,6 @@ export const getDonors = async (req, res) => {
   }
 };
 
-// GET /api/donors/:id
-// Public endpoint: returns one active donor for the Find Donor detail page.
 export const getDonorById = async (req, res) => {
   try {
     const { id } = req.params;
@@ -77,6 +72,5 @@ export const getDonorById = async (req, res) => {
 };
 
 export const createDonor = (req, res) => {
-  // TODO: create a donor in MongoDB
   res.status(201).json({ message: "Create donor - not implemented yet" });
 };

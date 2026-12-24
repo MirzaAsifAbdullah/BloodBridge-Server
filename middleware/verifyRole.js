@@ -4,9 +4,6 @@ import { db } from "../config/db.js";
 const normalizeRole = (role) =>
   typeof role === "string" ? role.trim().toLowerCase() : "";
 
-// Role authorization middleware.
-// Usage: verifyRole("admin"), verifyRole("admin", "volunteer"), etc.
-// The role is always loaded from MongoDB using the verified JWT user ID.
 export const verifyRole = (...allowedRoles) => {
   const allowed = [
     ...new Set(allowedRoles.map(normalizeRole).filter(Boolean)),
@@ -40,7 +37,6 @@ export const verifyRole = (...allowedRoles) => {
         return res.status(403).json({ message: "Your account is blocked" });
       }
 
-      // Never trust a role from the token claims, body, query, or headers.
       const actualRole = normalizeRole(user.role);
 
       if (!allowed.includes(actualRole)) {

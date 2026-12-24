@@ -3,7 +3,6 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import { ObjectId } from "mongodb";
 import { db } from "../config/db.js";
 
-// These values must match the Better Auth JWT plugin configuration in the frontend.
 const normalizeUrl = (value) => String(value || "").trim().replace(/\/+$/, "");
 
 const authBaseUrl = normalizeUrl(
@@ -17,10 +16,8 @@ const jwtAlgorithm = process.env.JWT_ALGORITHM || "EdDSA";
 const jwksUrl =
   process.env.JWT_JWKS_URL || `${authBaseUrl}/api/auth/jwks`;
 
-// createRemoteJWKSet caches public keys and handles key rotation automatically.
 const JWKS = createRemoteJWKSet(new URL(jwksUrl));
 
-// Keep a small, safe user object on req.user. Never attach auth/session secrets.
 const toRequestUser = (user) => {
   const id = user._id.toString();
 
@@ -50,7 +47,6 @@ const getBearerToken = (req) => {
 
   if (typeof header !== "string") return null;
 
-  // Accept only a single "Bearer TOKEN" value.
   const match = /^Bearer ([^\s]+)$/.exec(header.trim());
   return match ? match[1] : null;
 };
@@ -63,7 +59,6 @@ const verifyAndLoadUser = async (token) => {
     requiredClaims: ["sub", "exp", "iss", "aud"],
   });
 
-  // The user ID always comes from the verified JWT "sub" claim.
   if (typeof payload.sub !== "string" || !ObjectId.isValid(payload.sub)) {
     return null;
   }
@@ -71,7 +66,6 @@ const verifyAndLoadUser = async (token) => {
   return getUserById(payload.sub);
 };
 
-// Protected routes: a valid Bearer JWT is required.
 export const verifyToken = async (req, res, next) => {
   try {
     const token = getBearerToken(req);
@@ -112,9 +106,6 @@ export const verifyToken = async (req, res, next) => {
   }
 };
 
-// Mixed public/private routes: attach the user when a valid Bearer token exists.
-// Missing or invalid tokens are ignored here; the controller decides whether
-// the requested resource is public or requires authentication.
 export const optionalVerifyToken = async (req, res, next) => {
   try {
     const token = getBearerToken(req);
@@ -130,8 +121,6 @@ export const optionalVerifyToken = async (req, res, next) => {
     });
 
     if (user?.blocked) {
-      // Public pending requests remain viewable, but private requests must
-      // return 403 for a valid token belonging to a blocked account.
       req.blockedUser = { id: user.id };
     } else if (user) {
       req.user = user;

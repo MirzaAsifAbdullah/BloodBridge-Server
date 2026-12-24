@@ -6,7 +6,6 @@ const VALID_ROLES = ["donor", "volunteer", "admin"];
 const DEFAULT_LIMIT = 10;
 const MAX_LIMIT = 50;
 
-// Convert a database user document to the shape the frontend expects.
 const serializeUser = (user) => ({
   _id: user._id.toString(),
   name: user.name || "",
@@ -17,8 +16,6 @@ const serializeUser = (user) => ({
   createdAt: user.createdAt || null,
 });
 
-// GET /api/users?status=active|blocked&page=1&limit=10
-// Admin only: list users with status filter and pagination.
 export const getUsers = async (req, res) => {
   try {
     const statusParam =
@@ -74,8 +71,6 @@ export const getUsers = async (req, res) => {
   }
 };
 
-// PATCH /api/users/:id/status
-// Admin only: block or unblock a user.
 export const updateUserStatus = async (req, res) => {
   try {
     const { id } = req.params;
@@ -126,8 +121,6 @@ export const updateUserStatus = async (req, res) => {
   }
 };
 
-// PATCH /api/users/:id/role
-// Admin only: promote a donor/volunteer according to the allowed role flow.
 export const updateUserRole = async (req, res) => {
   try {
     const { id } = req.params;
@@ -173,7 +166,6 @@ export const updateUserRole = async (req, res) => {
         .json({ message: "Volunteers can only be promoted to admin" });
     }
 
-    // Donors can become volunteer or admin; volunteers can only become admin.
     await usersCollection.updateOne(
       { _id: targetUser._id },
       { $set: { role, updatedAt: new Date() } }

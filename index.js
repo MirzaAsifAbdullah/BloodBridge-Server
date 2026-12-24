@@ -24,10 +24,8 @@ export async function connectToMongoDB() {
 
 connectToMongoDB();
 
-// Parse JSON request bodies
 app.use(express.json());
 
-// Allow the Next.js frontend to call this API with cookies
 const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
 app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', frontendUrl);
@@ -41,7 +39,6 @@ app.use((req, res, next) => {
   next();
 });
 
-// API routes (all defined in routes/index.js)
 app.use('/api', apiRoutes);
 
 

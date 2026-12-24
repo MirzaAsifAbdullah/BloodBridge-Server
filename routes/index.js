@@ -1,4 +1,4 @@
-import { Router } from "express";
+import express, { Router } from "express";
 import {
   getRequests,
   getMyRequests,
@@ -26,12 +26,19 @@ import {
   verifyToken,
 } from "../middleware/verifyToken.js";
 import { verifyRole } from "../middleware/verifyRole.js";
+import {
+  getDonationHistory,
+  getDonationStatus,
+  handleCancelCallback,
+  handleFailCallback,
+  handleIpn,
+  handleSuccessCallback,
+  initiateDonation,
+} from "../controllers/donation.controller.js";
 
 const router = Router();
+const sslCallbackBodyParser = express.urlencoded({ extended: false });
 
-// ---------------------------------------------------------------------------
-// Temporary JWT / role test routes
-// ---------------------------------------------------------------------------
 router.get("/test-auth", verifyToken, (req, res) => {
   return res.status(200).json({
     user: {
@@ -79,14 +86,8 @@ router.get(
   }
 );
 
-// ---------------------------------------------------------------------------
-// Donation request routes (all under /api)
-// ---------------------------------------------------------------------------
-// Public: only pending donation requests are listed.
 router.get("/requests", getRequests);
 
-// Must be defined before "/requests/:id" so "my"/"all" are not treated as ids.
-// Any valid role can see their own/assigned requests, scoped in the controller.
 router.get(
   "/requests/my",
   verifyToken,
@@ -94,7 +95,6 @@ router.get(
   getMyRequests
 );
 
-// Staff only: admin/volunteer can view every donation request.
 router.get(
   "/requests/all",
   verifyToken,
@@ -102,7 +102,6 @@ router.get(
   getAllRequests
 );
 
-// Signed-in donors/admins/volunteers can accept a pending request atomically.
 router.patch(
   "/requests/:id/accept",
   verifyToken,
@@ -110,7 +109,6 @@ router.patch(
   acceptRequest
 );
 
-// Staff status update (admin/volunteer).
 router.patch(
   "/requests/:id/status/manage",
   verifyToken,
@@ -118,9 +116,6 @@ router.patch(
   manageRequestStatus
 );
 
-// Owner/assigned-donor actions. The role must be valid and the controller
-// checks that this specific request belongs to the user (or is assigned to
-// them), so changing the request ID in the URL cannot bypass ownership.
 router.patch(
   "/requests/:id/status",
   verifyToken,
@@ -140,11 +135,8 @@ router.delete(
   deleteRequest
 );
 
-// Pending details are public; other statuses are private and checked in the
-// controller using the optional JWT user.
 router.get("/requests/:id", optionalVerifyToken, getRequestById);
 
-// Existing donor and volunteer dashboards both create requests.
 router.post(
   "/requests",
   verifyToken,
@@ -152,9 +144,6 @@ router.post(
   createRequest
 );
 
-// ---------------------------------------------------------------------------
-// Admin user management routes (all under /api)
-// ---------------------------------------------------------------------------
 router.get("/users", verifyToken, verifyRole("admin"), getUsers);
 router.patch(
   "/users/:id/status",
@@ -169,12 +158,48 @@ router.patch(
   updateUserRole
 );
 
-// ---------------------------------------------------------------------------
-// Donor routes (public donor directory)
-// ---------------------------------------------------------------------------
+router.post(
+  "/donations/initiate",
+  verifyToken,
+  verifyRole("admin", "volunteer", "donor"),
+  initiateDonation
+);
+router.get(
+  "/donations/history",
+  verifyToken,
+  verifyRole("admin", "volunteer", "donor"),
+  getDonationHistory
+);
+router.get(
+  "/donations/status/:transactionId",
+  verifyToken,
+  verifyRole("admin", "volunteer", "donor"),
+  getDonationStatus
+);
+
+router.post(
+  "/donations/callback/success",
+  sslCallbackBodyParser,
+  handleSuccessCallback
+);
+router.post(
+  "/donations/callback/fail",
+  sslCallbackBodyParser,
+  handleFailCallback
+);
+router.post(
+  "/donations/callback/cancel",
+  sslCallbackBodyParser,
+  handleCancelCallback
+);
+router.post(
+  "/donations/callback/ipn",
+  sslCallbackBodyParser,
+  handleIpn
+);
+
 router.get("/donors", getDonors);
 router.get("/donors/:id", getDonorById);
-// Placeholder write route is restricted to admins.
 router.post("/donors", verifyToken, verifyRole("admin"), createDonor);
 
 export default router;
