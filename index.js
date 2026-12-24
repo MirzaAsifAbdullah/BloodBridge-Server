@@ -32,7 +32,7 @@ const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
 app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', frontendUrl);
   res.setHeader('Access-Control-Allow-Credentials', 'true');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
 
   if (req.method === 'OPTIONS') {

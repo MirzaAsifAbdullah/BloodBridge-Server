@@ -517,6 +517,10 @@ export const getRequestById = async (req, res) => {
 
     const user = req.user || null;
 
+    if (!isPublicPendingRequest(request) && req.blockedUser) {
+      return res.status(403).json({ message: "Your account is blocked" });
+    }
+
     if (!canViewRequest(request, user)) {
       if (!user) {
         return res
@@ -662,12 +666,15 @@ export const acceptRequest = async (req, res) => {
 
 // POST /api/requests
 // Saves a new donation request into the "donationRequests" collection.
+// Requester identity always comes from the JWT-verified database user.
 export const createRequest = async (req, res) => {
   try {
-    // TODO: When JWT middleware is added, req.user will be set by it.
-    // For now there is no auth middleware, so requester details fall back to the body.
     const user = req.user;
     const body = req.body || {};
+
+    if (!user) {
+      return res.status(401).json({ message: "Authentication required" });
+    }
 
     const requestData = {
       recipientName: clean(body.recipientName),
@@ -696,11 +703,10 @@ export const createRequest = async (req, res) => {
       return res.status(400).json({ message: "Invalid blood group" });
     }
 
-    // Use the authenticated user when JWT middleware provides it;
-    // otherwise temporarily accept requester details from the request body.
-    const requesterId = user?._id || clean(body.requesterId);
-    const requesterName = user?.name || clean(body.requesterName);
-    const requesterEmail = user?.email || clean(body.requesterEmail);
+    // Ignore requesterId/requesterName/requesterEmail from the request body.
+    const requesterId = String(user._id);
+    const requesterName = clean(user.name);
+    const requesterEmail = clean(user.email);
 
     if (!requesterName || !requesterEmail) {
       return res
