@@ -1,4 +1,5 @@
 import express, { Router } from "express";
+import chatbotRoutes from "./chatbot.routes.js";
 import {
   getRequests,
   getMyRequests,
@@ -28,6 +29,7 @@ import {
 import { verifyRole } from "../middleware/verifyRole.js";
 import { getAdminDashboardStats } from "../controllers/admin.controller.js";
 import { getVolunteerDashboardStats } from "../controllers/volunteer.controller.js";
+import { getDonorDashboard } from "../controllers/donorDashboard.controller.js";
 import {
   getDonationHistory,
   getDonationStatus,
@@ -160,6 +162,13 @@ router.get(
   getVolunteerDashboardStats
 );
 
+router.get(
+  "/donor/dashboard",
+  verifyToken,
+  verifyRole("donor"),
+  getDonorDashboard
+);
+
 router.get("/users", verifyToken, verifyRole("admin"), getUsers);
 router.patch(
   "/users/:id/status",
@@ -217,5 +226,7 @@ router.post(
 router.get("/donors", getDonors);
 router.get("/donors/:id", getDonorById);
 router.post("/donors", verifyToken, verifyRole("admin"), createDonor);
+
+router.use("/chatbot", chatbotRoutes);
 
 export default router;
