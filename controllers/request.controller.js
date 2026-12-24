@@ -46,8 +46,41 @@ const isRequestOwner = (request, user) => {
   return false;
 };
 
+const ALLOWED_DONOR_ROLES = ["donor", "admin", "volunteer"];
+
+const getUserRole = (user) =>
+  String(user?.role || "donor").trim().toLowerCase();
+
+const isStaffUser = (user) => {
+  const role = getUserRole(user);
+  return role === "admin" || role === "volunteer";
+};
+
+// A request is assigned to a donor after they submit the "I Can Donate" form.
+const isAssignedDonor = (request, user) => {
+  if (!request?.donorInfo || !user?._id) return false;
+  return String(request.donorInfo.donorId || "") === String(user._id);
+};
+
+const isPublicPendingRequest = (request) =>
+  !!request && request.status === "pending";
+
+// Public pending requests are visible to everyone. Every other status is
+// private to the requester, assigned donor, admins, and volunteers.
+const canViewRequest = (request, user) => {
+  if (isPublicPendingRequest(request)) return true;
+  if (!user) return false;
+
+  return (
+    isStaffUser(user) ||
+    isRequestOwner(request, user) ||
+    isAssignedDonor(request, user)
+  );
+};
+
 // GET /api/requests?page=1&limit=9
-// Public endpoint: returns paginated pending donation requests (no login required).
+// Public endpoint: returns paginated pending donation requests only.
+// Accepted requests (in-progress/done/canceled) are private and never listed here.
 export const getRequests = async (req, res) => {
   try {
     const parsedPage = Number.parseInt(String(req.query.page ?? "1"), 10);
@@ -64,7 +97,11 @@ export const getRequests = async (req, res) => {
 
     const requestsCollection = db.collection("donationRequests");
     const filter = { status: "pending" };
-    const projection = { requesterId: 0, requesterEmail: 0 };
+    const projection = {
+      requesterId: 0,
+      requesterEmail: 0,
+      donorInfo: 0,
+    };
 
     const [pendingRequests, total] = await Promise.all([
       requestsCollection
@@ -100,7 +137,8 @@ export const getRequests = async (req, res) => {
 };
 
 // GET /api/requests/my?status=all|pending|in-progress|done|canceled&page=1&limit=10
-// Signed-in users only: returns requests created by the current user.
+// Signed-in users only: returns requests created by the current user plus
+// requests assigned to them after clicking "I Can Donate".
 export const getMyRequests = async (req, res) => {
   try {
     const user = req.user;
@@ -128,9 +166,14 @@ export const getMyRequests = async (req, res) => {
         ? DEFAULT_LIMIT
         : Math.min(parsedLimit, MAX_LIMIT);
 
-    // Match the logged-in user's ID or email so users only see their own requests.
+    // Match the logged-in user's ID or email so users only see their own
+    // requests, plus requests assigned to them after clicking "I Can Donate".
     const userId = String(user._id);
-    const ownerFilters = [{ requesterEmail: user.email }];
+    const ownerFilters = [];
+
+    if (user.email) {
+      ownerFilters.push({ requesterEmail: user.email });
+    }
 
     if (ObjectId.isValid(userId)) {
       ownerFilters.push(
@@ -140,6 +183,8 @@ export const getMyRequests = async (req, res) => {
     } else {
       ownerFilters.push({ requesterId: userId });
     }
+
+    ownerFilters.push({ "donorInfo.donorId": userId });
 
     const filter = {
       ...(statusParam === "all" ? {} : { status: statusParam }),
@@ -179,7 +224,6 @@ export const getMyRequests = async (req, res) => {
 
 // GET /api/requests/all?status=all|pending|in-progress|done|canceled&page=1&limit=10
 // Signed-in staff (admin/volunteer) listing of every donation request.
-// TODO: add role middleware so only admin/volunteer users can access this route.
 export const getAllRequests = async (req, res) => {
   try {
     const statusParam =
@@ -238,7 +282,7 @@ export const getAllRequests = async (req, res) => {
 
 // PATCH /api/requests/:id/status/manage
 // Staff (admin/volunteer) status update for any donation request.
-// TODO: add role middleware so only admin/volunteer users can access this route.
+// Only updates the status fields so existing donorInfo is preserved.
 export const manageRequestStatus = async (req, res) => {
   try {
     const { id } = req.params;
@@ -308,12 +352,24 @@ export const updateRequestStatus = async (req, res) => {
       return res.status(404).json({ message: "Donation request not found" });
     }
 
-    if (!isRequestOwner(request, req.user)) {
-      return res
-        .status(403)
-        .json({ message: "You can only update your own donation requests" });
+    const isOwner = isRequestOwner(request, req.user);
+    const isAssigned = isAssignedDonor(request, req.user);
+
+    if (!isOwner && !isAssigned) {
+      return res.status(403).json({
+        message: "You can only update your own or assigned donation requests",
+      });
     }
 
+    // Assigned donors can mark the donation as done or canceled, while owners
+    // keep all existing status actions.
+    if (!isOwner && !["done", "canceled"].includes(status)) {
+      return res.status(403).json({
+        message: "Assigned donors can only mark requests as done or canceled",
+      });
+    }
+
+    // Only status fields are updated so donorInfo remains stored on the request.
     await collection.updateOne(
       { _id: request._id },
       { $set: { status, updatedAt: new Date() } }
@@ -441,7 +497,8 @@ export const deleteRequest = async (req, res) => {
 };
 
 // GET /api/requests/:id
-// Public endpoint: returns one donation request by its id (no login required).
+// Pending requests are public. In-progress/done/canceled requests are only
+// returned to the requester, assigned donor, admin, or volunteer.
 export const getRequestById = async (req, res) => {
   try {
     const { id } = req.params;
@@ -452,23 +509,154 @@ export const getRequestById = async (req, res) => {
 
     const request = await db
       .collection("donationRequests")
-      .findOne(
-        { _id: new ObjectId(id) },
-        { projection: { requesterId: 0 } }
-      );
+      .findOne({ _id: new ObjectId(id) });
 
     if (!request) {
       return res.status(404).json({ message: "Donation request not found" });
     }
 
+    const user = req.user || null;
+
+    if (!canViewRequest(request, user)) {
+      if (!user) {
+        return res
+          .status(401)
+          .json({ message: "Please sign in to view this donation request" });
+      }
+
+      return res.status(403).json({
+        message: "You do not have permission to view this donation request",
+      });
+    }
+
+    const serializedRequest = serializeRequest(request);
+    const hasFullAccess = !!(
+      user &&
+      (isStaffUser(user) ||
+        isRequestOwner(request, user) ||
+        isAssignedDonor(request, user))
+    );
+
+    // Keep donor contact details private for anyone who is not an authorized
+    // viewer, and hide requester email from logged-out public views.
+    if (!hasFullAccess) {
+      delete serializedRequest.requesterId;
+      delete serializedRequest.donorInfo;
+      if (!user) delete serializedRequest.requesterEmail;
+    } else {
+      delete serializedRequest.requesterId;
+    }
+
     return res.status(200).json({
-      request: serializeRequest(request),
+      request: serializedRequest,
     });
   } catch (error) {
     console.error("Get donation request error:", error);
     return res
       .status(500)
       .json({ message: "Failed to fetch donation request" });
+  }
+};
+
+// PATCH /api/requests/:id/accept
+// Signed-in donors, admins, and volunteers can accept one pending request.
+// Atomic update guarantees only one donor can be assigned to a request.
+export const acceptRequest = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!ObjectId.isValid(id)) {
+      return res.status(400).json({ message: "Invalid request id" });
+    }
+
+    const user = req.user;
+    const role = getUserRole(user);
+
+    if (!ALLOWED_DONOR_ROLES.includes(role)) {
+      return res.status(403).json({
+        message: "Only donors, volunteers, and admins can accept requests",
+      });
+    }
+
+    const rawPhone = req.body?.donorPhone;
+    const donorPhone = typeof rawPhone === "string" ? rawPhone.trim() : "";
+    const digitsOnly = donorPhone.replace(/\D/g, "");
+
+    if (!donorPhone) {
+      return res
+        .status(400)
+        .json({ message: "Donor phone number is required" });
+    }
+
+    if (
+      donorPhone.length < 6 ||
+      donorPhone.length > 20 ||
+      !/^[0-9+\-\s()]+$/.test(donorPhone) ||
+      digitsOnly.length < 6
+    ) {
+      return res
+        .status(400)
+        .json({ message: "Please enter a valid donor phone number" });
+    }
+
+    const collection = db.collection("donationRequests");
+    const requestId = new ObjectId(id);
+    const now = new Date();
+
+    const donorInfo = {
+      donorId: String(user._id),
+      donorName: user.name || "",
+      donorEmail: user.email || "",
+      donorPhone,
+    };
+
+    // Only update while the request is still pending and has no donor yet.
+    const result = await collection.updateOne(
+      {
+        _id: requestId,
+        status: "pending",
+        $or: [{ donorInfo: { $exists: false } }, { donorInfo: null }],
+      },
+      {
+        $set: {
+          status: "in-progress",
+          donorInfo,
+          acceptedAt: now,
+          updatedAt: now,
+        },
+      }
+    );
+
+    if (result.modifiedCount === 1) {
+      const updatedRequest = await collection.findOne({ _id: requestId });
+
+      return res.status(200).json({
+        message: "Donation request accepted successfully",
+        request: serializeRequest(updatedRequest),
+      });
+    }
+
+    const existingRequest = await collection.findOne({ _id: requestId });
+
+    if (!existingRequest) {
+      return res.status(404).json({ message: "Donation request not found" });
+    }
+
+    if (existingRequest.status !== "pending" || existingRequest.donorInfo) {
+      return res.status(409).json({
+        message:
+          "This donation request has already been accepted or is no longer pending",
+      });
+    }
+
+    return res.status(409).json({
+      message: "Could not accept this donation request. Please try again.",
+    });
+  } catch (error) {
+    console.error("Accept donation request error:", error);
+    return res
+      .status(500)
+      .json({ message: "Failed to accept donation request" });
   }
 };
 

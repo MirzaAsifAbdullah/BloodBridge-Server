@@ -85,8 +85,15 @@ const getCurrentUser = async (req) => {
   return { user, session };
 };
 
-// Shared session check used by requireAuth and requireAdmin.
-const verifyRequestUser = async (req, res, { adminOnly = false } = {}) => {
+const getUserRole = (user) =>
+  String(user?.role || "donor").trim().toLowerCase();
+
+// Shared session check used by requireAuth, requireAdmin, and requireRoles.
+const verifyRequestUser = async (
+  req,
+  res,
+  { adminOnly = false, roles = null } = {}
+) => {
   if (!process.env.BETTER_AUTH_SECRET) {
     console.error("BETTER_AUTH_SECRET is missing in backend .env");
     res.status(500).json({ message: "Server auth configuration error" });
@@ -107,8 +114,17 @@ const verifyRequestUser = async (req, res, { adminOnly = false } = {}) => {
     return false;
   }
 
-  if (adminOnly && user.role !== "admin") {
+  const role = getUserRole(user);
+
+  if (adminOnly && role !== "admin") {
     res.status(403).json({ message: "Admin access required" });
+    return false;
+  }
+
+  if (roles && !roles.includes(role)) {
+    res.status(403).json({
+      message: "You do not have permission to perform this action",
+    });
     return false;
   }
 
@@ -137,4 +153,35 @@ export const requireAdmin = async (req, res, next) => {
     console.error("Admin auth middleware error:", error);
     return res.status(500).json({ message: "Failed to verify admin session" });
   }
+};
+
+// Only signed-in, non-blocked users with one of the allowed roles can continue.
+export const requireRoles = (...roles) => {
+  return async (req, res, next) => {
+    try {
+      const verified = await verifyRequestUser(req, res, { roles });
+      if (verified) next();
+    } catch (error) {
+      console.error("Role auth middleware error:", error);
+      return res.status(500).json({ message: "Failed to verify session" });
+    }
+  };
+};
+
+// Attaches the signed-in user when a valid session exists, but never blocks
+// public requests. Used by pages that are public while pending but private
+// once a donation request is in progress, done, or canceled.
+export const optionalAuth = async (req, res, next) => {
+  try {
+    const current = await getCurrentUser(req);
+
+    if (current && current.user.blocked !== true) {
+      req.user = current.user;
+      req.session = current.session;
+    }
+  } catch (error) {
+    console.error("Optional auth middleware error:", error);
+  }
+
+  next();
 };
