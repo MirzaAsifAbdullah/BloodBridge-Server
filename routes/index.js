@@ -26,6 +26,8 @@ import {
   verifyToken,
 } from "../middleware/verifyToken.js";
 import { verifyRole } from "../middleware/verifyRole.js";
+import { getAdminDashboardStats } from "../controllers/admin.controller.js";
+import { getVolunteerDashboardStats } from "../controllers/volunteer.controller.js";
 import {
   getDonationHistory,
   getDonationStatus,
@@ -142,6 +144,20 @@ router.post(
   verifyToken,
   verifyRole("donor", "volunteer"),
   createRequest
+);
+
+router.get(
+  "/admin/dashboard/stats",
+  verifyToken,
+  verifyRole("admin"),
+  getAdminDashboardStats
+);
+
+router.get(
+  "/volunteer/dashboard/stats",
+  verifyToken,
+  verifyRole("volunteer"),
+  getVolunteerDashboardStats
 );
 
 router.get("/users", verifyToken, verifyRole("admin"), getUsers);
