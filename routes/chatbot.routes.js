@@ -4,7 +4,21 @@ import { sendChatbotMessage } from "../controllers/chatbot.controller.js";
 const router = Router();
 
 const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
-const RATE_LIMIT_MAX_REQUESTS = 20;
+const DEVELOPMENT_RATE_LIMIT_MAX_REQUESTS = 60;
+const PRODUCTION_RATE_LIMIT_MAX_REQUESTS = 20;
+
+const parsePositiveInteger = (value) => {
+  if (typeof value !== "string" || !value.trim()) return null;
+
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+};
+
+const RATE_LIMIT_MAX_REQUESTS =
+  parsePositiveInteger(process.env.CHATBOT_RATE_LIMIT_MAX_REQUESTS) ??
+  (process.env.NODE_ENV === "production"
+    ? PRODUCTION_RATE_LIMIT_MAX_REQUESTS
+    : DEVELOPMENT_RATE_LIMIT_MAX_REQUESTS);
 
 const rateLimitStore = new Map();
 
@@ -32,8 +46,10 @@ const chatbotRateLimiter = (req, res, next) => {
 
     res.setHeader("Retry-After", String(retryAfterSeconds));
 
+    const retryUnit = retryAfterSeconds === 1 ? "second" : "seconds";
+
     return res.status(429).json({
-      message: "Too many chatbot requests. Please try again later.",
+      message: `Too many chatbot requests. Please try again in ${retryAfterSeconds} ${retryUnit}.`,
     });
   }
 

@@ -1,8 +1,8 @@
-import { GoogleGenAI } from "@google/genai";
+import Groq from "groq-sdk";
 
 const MAX_MESSAGE_LENGTH = 1000;
-const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
-const GEMINI_REQUEST_TIMEOUT_MS = 20000;
+const DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b";
+const GROQ_REQUEST_TIMEOUT_MS = 20000;
 
 const SYSTEM_INSTRUCTION = `You are BloodBridge AI Assistant, an educational assistant focused on blood donation.
 
@@ -27,20 +27,27 @@ Safety rules:
 12. Never ask for passwords, JWT tokens, API keys, or other credentials.
 13. Return only educational blood donation information.`;
 
-let genAiClient = null;
+let groqClient = null;
 
-const getGeminiClient = () => {
-  if (!process.env.GEMINI_API_KEY) return null;
+const getGroqClient = () => {
+  if (!process.env.GROQ_API_KEY) return null;
 
-  if (!genAiClient) {
-    genAiClient = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+  if (!groqClient) {
+    groqClient = new Groq({
+      apiKey: process.env.GROQ_API_KEY,
+      timeout: GROQ_REQUEST_TIMEOUT_MS,
+      maxRetries: 0,
+    });
   }
 
-  return genAiClient;
+  return groqClient;
 };
 
 const getUpstreamStatus = (error) =>
   Number(error?.status || error?.statusCode || error?.code || 0);
+
+const isTimeoutError = (error, upstreamStatus) =>
+  upstreamStatus === 504 || error?.name === "APIConnectionTimeoutError";
 
 export const sendChatbotMessage = async (req, res) => {
   try {
@@ -68,9 +75,9 @@ export const sendChatbotMessage = async (req, res) => {
       });
     }
 
-    const ai = getGeminiClient();
+    const groq = getGroqClient();
 
-    if (!ai) {
+    if (!groq) {
       return res.status(500).json({
         message: "Chatbot service is not configured",
       });
@@ -79,24 +86,24 @@ export const sendChatbotMessage = async (req, res) => {
     let timeoutId;
     const timeoutPromise = new Promise((_, reject) => {
       timeoutId = setTimeout(() => {
-        const timeoutError = new Error("Gemini request timed out");
+        const timeoutError = new Error("Groq request timed out");
         timeoutError.status = 504;
         reject(timeoutError);
-      }, GEMINI_REQUEST_TIMEOUT_MS);
+      }, GROQ_REQUEST_TIMEOUT_MS);
     });
 
-    let response;
+    let completion;
 
     try {
-      response = await Promise.race([
-        ai.models.generateContent({
-          model: process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL,
-          contents: message,
-          config: {
-            systemInstruction: SYSTEM_INSTRUCTION,
-            temperature: 0.4,
-            maxOutputTokens: 600,
-          },
+      completion = await Promise.race([
+        groq.chat.completions.create({
+          model: process.env.GROQ_MODEL || DEFAULT_GROQ_MODEL,
+          messages: [
+            { role: "system", content: SYSTEM_INSTRUCTION },
+            { role: "user", content: message },
+          ],
+          temperature: 0.4,
+          max_tokens: 600,
         }),
         timeoutPromise,
       ]);
@@ -104,7 +111,9 @@ export const sendChatbotMessage = async (req, res) => {
       clearTimeout(timeoutId);
     }
 
-    const reply = response?.text?.trim();
+    const replyContent = completion?.choices?.[0]?.message?.content;
+    const reply =
+      typeof replyContent === "string" ? replyContent.trim() : "";
 
     if (!reply) {
       return res.status(502).json({
@@ -118,6 +127,7 @@ export const sendChatbotMessage = async (req, res) => {
 
     console.error("Chatbot error:", {
       status: upstreamStatus || undefined,
+      name: error?.name || "Error",
       message: error?.message || "Unknown chatbot error",
     });
 
@@ -127,7 +137,7 @@ export const sendChatbotMessage = async (req, res) => {
       });
     }
 
-    if (upstreamStatus === 504) {
+    if (isTimeoutError(error, upstreamStatus)) {
       return res.status(504).json({
         message: "The AI assistant took too long to respond. Please try again.",
       });
