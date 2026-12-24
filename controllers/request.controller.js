@@ -46,18 +46,35 @@ const isRequestOwner = (request, user) => {
   return false;
 };
 
-// GET /api/requests
-// Public endpoint: returns only pending donation requests (no login required).
+// GET /api/requests?page=1&limit=9
+// Public endpoint: returns paginated pending donation requests (no login required).
 export const getRequests = async (req, res) => {
   try {
-    const pendingRequests = await db
-      .collection("donationRequests")
-      .find(
-        { status: "pending" },
-        { projection: { requesterId: 0, requesterEmail: 0 } }
-      )
-      .sort({ createdAt: -1 })
-      .toArray();
+    const parsedPage = Number.parseInt(String(req.query.page ?? "1"), 10);
+    const parsedLimit = Number.parseInt(
+      String(req.query.limit ?? "9"),
+      10
+    );
+
+    const page = Number.isNaN(parsedPage) || parsedPage < 1 ? 1 : parsedPage;
+    const limit =
+      Number.isNaN(parsedLimit) || parsedLimit < 1
+        ? 9
+        : Math.min(parsedLimit, MAX_LIMIT);
+
+    const requestsCollection = db.collection("donationRequests");
+    const filter = { status: "pending" };
+    const projection = { requesterId: 0, requesterEmail: 0 };
+
+    const [pendingRequests, total] = await Promise.all([
+      requestsCollection
+        .find(filter, { projection })
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .toArray(),
+      requestsCollection.countDocuments(filter),
+    ]);
 
     // Convert MongoDB _id to a plain string for the frontend
     const requests = pendingRequests.map((request) => ({
@@ -65,7 +82,15 @@ export const getRequests = async (req, res) => {
       _id: request._id.toString(),
     }));
 
-    return res.status(200).json({ requests });
+    const totalPages = total === 0 ? 0 : Math.ceil(total / limit);
+
+    return res.status(200).json({
+      requests,
+      total,
+      page,
+      limit,
+      totalPages,
+    });
   } catch (error) {
     console.error("Get donation requests error:", error);
     return res
