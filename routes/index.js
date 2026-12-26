@@ -15,6 +15,7 @@ import {
 import {
   getDonors,
   getDonorById,
+  getDonorDetailsById,
   createDonor,
 } from "../controllers/donor.controller.js";
 import {
@@ -224,6 +225,7 @@ router.post(
 );
 
 router.get("/donors", getDonors);
+router.get("/donors/:id/details", getDonorDetailsById);
 router.get("/donors/:id", getDonorById);
 router.post("/donors", verifyToken, verifyRole("admin"), createDonor);
 

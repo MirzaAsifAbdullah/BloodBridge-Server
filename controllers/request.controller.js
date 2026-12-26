@@ -1,5 +1,9 @@
 import { ObjectId } from "mongodb";
 import { db } from "../config/db.js";
+import {
+  buildDivisionDistrictRegexes,
+  normalizeDivision,
+} from "../utils/locations.js";
 
 const BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
 const REQUEST_STATUSES = ["pending", "in-progress", "done", "canceled"];
@@ -88,6 +92,13 @@ export const getRequests = async (req, res) => {
         ? 9
         : Math.min(parsedLimit, MAX_LIMIT);
 
+    const bloodGroupParam =
+      typeof req.query.bloodGroup === "string"
+        ? req.query.bloodGroup.trim()
+        : "";
+    const divisionParam =
+      typeof req.query.division === "string" ? req.query.division.trim() : "";
+
     const requestsCollection = db.collection("donationRequests");
     const filter = { status: "pending" };
     const projection = {
@@ -95,6 +106,24 @@ export const getRequests = async (req, res) => {
       requesterEmail: 0,
       donorInfo: 0,
     };
+
+    if (bloodGroupParam && bloodGroupParam.toLowerCase() !== "all") {
+      const bloodGroup = bloodGroupParam.toUpperCase();
+      if (!BLOOD_GROUPS.includes(bloodGroup)) {
+        return res.status(400).json({ message: "Invalid blood group" });
+      }
+      filter.bloodGroup = bloodGroup;
+    }
+
+    if (divisionParam && divisionParam.toLowerCase() !== "all") {
+      const division = normalizeDivision(divisionParam);
+      if (!division) {
+        return res.status(400).json({ message: "Invalid division" });
+      }
+      filter.recipientDistrict = {
+        $in: buildDivisionDistrictRegexes(division),
+      };
+    }
 
     const [pendingRequests, total] = await Promise.all([
       requestsCollection
