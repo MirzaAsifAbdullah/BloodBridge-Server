@@ -14,6 +14,8 @@ export const DIVISIONS = [
 const DIVISION_DISTRICTS = {
   Dhaka: [
     "Dhaka",
+    "Dhaka Metropolitan North",
+    "Dhaka Metropolitan South",
     "Faridpur",
     "Gazipur",
     "Gopalganj",
